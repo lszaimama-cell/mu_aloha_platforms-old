@@ -726,6 +726,28 @@ PatchBootCmdline (UINT8 *Img, CONST CHAR8 *Extra)
   }
 }
 
+/* 写完回读前 4KB 与源数据比对，确认真的写进去了 */
+STATIC BOOLEAN
+VerifyPartitionWrite (EFI_BLOCK_IO_PROTOCOL *Bio, CONST UINT8 *Image, UINTN Size)
+{
+  UINT8 *Chk = NULL;
+  UINTN  Len = (Size < 4096) ? Size : 4096;
+  BOOLEAN Ok = FALSE;
+
+  if (Bio == NULL || Bio->Media == NULL || Image == NULL || Len == 0) {
+    return FALSE;
+  }
+  Chk = AllocatePool (Len);
+  if (Chk == NULL) {
+    return FALSE;
+  }
+  if (!EFI_ERROR (Bio->ReadBlocks (Bio, Bio->Media->MediaId, 0, Len, Chk))) {
+    Ok = (CompareMem (Chk, Image, Len) == 0);
+  }
+  FreePool (Chk);
+  return Ok;
+}
+
 STATIC EFI_STATUS
 WriteImageToBoot (EFI_BLOCK_IO_PROTOCOL *Bio, CONST UINT8 *Image, UINTN Size)
 {
@@ -1655,11 +1677,14 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
                 TSize > 0) {
               TBio = FindPartitionByName (L"recovery");
               if (TBio != NULL) {
+                EFI_STATUS WSt;
                 TSize = TrimBootImageSize (TImg, TSize);
-                WriteImageToBoot (TBio, TImg, TSize);
+                WSt = WriteImageToBoot (TBio, TImg, TSize);
                 {
-                  CHAR16 Lb[64];
-                  UnicodeSPrint (Lb, sizeof (Lb), L"TWRP_SLOT=%d", (UINT32)TSize);
+                  CHAR16 Lb[80];
+                  UnicodeSPrint (Lb, sizeof (Lb), L"TWRP_SLOT=%d rc=0x%lx vfy=%d",
+                                 (UINT32)TSize, (UINT64)WSt,
+                                 (UINT32)(VerifyPartitionWrite (TBio, TImg, TSize) ? 1 : 0));
                   LogMsg (Lb);
                 }
               }
@@ -1821,6 +1846,12 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       DrawText (48, mHeight - 210, L"WRITE SLOT FAILED", UI_WARN, UI_BG, 3);
       gBS->Stall (5000000);
       return Status;
+    }
+    {
+      CHAR16 Lb[64];
+      UnicodeSPrint (Lb, sizeof (Lb), L"SLOT_VFY=%d",
+                     (UINT32)(VerifyPartitionWrite (Bio, BootImg, BootImgSize) ? 1 : 0));
+      LogMsg (Lb);
     }
     /* 让 ABL 去启动 recovery 槽位（里面现在是安卓引导） */
     Status = WriteMiscCommand ("boot-recovery");
