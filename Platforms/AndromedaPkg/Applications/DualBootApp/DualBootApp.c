@@ -663,6 +663,25 @@ TrimBootImageSize (CONST UINT8 *Img, UINTN Size)
   return Size;
 }
 
+/* 抹掉镜像尾部的 AVB 页脚（AVBf），让 ABL 视为未验证镜像放行 */
+STATIC BOOLEAN
+StripAvbFooter (UINT8 *Img, UINTN Size)
+{
+  UINTN Start, i;
+
+  if (Img == NULL || Size < 128) {
+    return FALSE;
+  }
+  Start = (Size > 65536) ? (Size - 65536) : 0;
+  for (i = Size - 64; i > Start; i--) {
+    if (Img[i] == 'A' && Img[i+1] == 'V' && Img[i+2] == 'B' && Img[i+3] == 'f') {
+      ZeroMem (Img + i, 64);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 /* 往 boot 镜像头部的 cmdline 追加参数，让 recovery 槽位也能正常启动安卓 */
 STATIC VOID
 PatchBootCmdline (UINT8 *Img, CONST CHAR8 *Extra)
@@ -1782,6 +1801,7 @@ UefiMain (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
     BootImgSize = TrimBootImageSize (BootImg, BootImgSize);
     PatchBootCmdline (BootImg, "androidboot.force_normal_boot=1");
+    LogMsg (StripAvbFooter (BootImg, BootImgSize) ? L"AVB_STRIPPED" : L"AVB_NONE");
     {
       CHAR16 Lb[64];
       UnicodeSPrint (Lb, sizeof (Lb), L"SLOT_IMG=%d", (UINT32)BootImgSize);
