@@ -646,6 +646,10 @@ TrimBootImageSize (CONST UINT8 *Img, UINTN Size)
     return Size;
   }
   Hv  = H[10];
+  /* 只对 v0 安卓引导裁剪；v1/v2/v3（如 TWRP）保持原样，避免裁掉 dtbo 区域 */
+  if (Hv != 0) {
+    return Size;
+  }
   Ksz = H[2];
   Rsz = (Hv >= 3) ? H[3] : H[4];
   Ssz = (Hv >= 3) ? 0 : H[6];
